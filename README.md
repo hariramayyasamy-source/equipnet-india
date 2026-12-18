@@ -2,6 +2,10 @@
 
 Full-stack equipment management platform built with **React.js**, **Python & Flask**, and **PostgreSQL** to handle 500+ daily CRUD operations with indexed SQL queries and optimized React state management.
 
+## Live Demo
+- **Vercel:** https://hari-equipnet-india.vercel.app/
+- **GitHub Pages:** https://hariramayyasamy-source.github.io/equipnet-india/
+
 ## Highlights
 - **Flask REST API + PostgreSQL:** Structured endpoints for equipment inventory CRUD, status tracking, and dispatch logging.
 - **Indexed SQL Queries:** Composite and single-column B-Tree indexes on `status`, `category`, and `site` reduce dispatch lookup latency.
