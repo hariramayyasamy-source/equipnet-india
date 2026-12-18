@@ -1,5 +1,6 @@
 import os
 import time
+from datetime import datetime
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from dotenv import load_dotenv
@@ -12,17 +13,44 @@ CORS(app)
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 VALID_STATUSES = {"Ready", "Dispatched", "Maintenance"}
 
-# In-memory fallback dataset when PostgreSQL is not configured locally
+CATEGORY_IMAGE_MAP = {
+    "Machinery": "/images/cnc-lathe.jpg",
+    "Heavy Press": "/images/hydraulic-press.jpg",
+    "Power": "/images/generator-unit.jpg",
+    "Logistics": "/images/forklift-unit.jpg",
+}
+
 _memory_equipment = [
-    {"id": 1, "asset_code": "EQ-101", "name": "CNC Lathe Unit A", "category": "Machinery", "site": "Coimbatore", "status": "Ready", "daily_ops_count": 142},
-    {"id": 2, "asset_code": "EQ-102", "name": "Hydraulic Press H4", "category": "Heavy Press", "site": "Chennai", "status": "Dispatched", "daily_ops_count": 165},
-    {"id": 3, "asset_code": "EQ-103", "name": "Generator 125kVA", "category": "Power", "site": "Bengaluru", "status": "Ready", "daily_ops_count": 118},
-    {"id": 4, "asset_code": "EQ-104", "name": "Forklift X200", "category": "Logistics", "site": "Hosur", "status": "Maintenance", "daily_ops_count": 93},
+    {
+        "id": 1, "asset_code": "EQ-101", "name": "CNC Lathe Unit A",
+        "category": "Machinery", "site": "Coimbatore", "status": "Ready",
+        "daily_ops_count": 142, "utilization": 86, "image": "/images/cnc-lathe.jpg"
+    },
+    {
+        "id": 2, "asset_code": "EQ-102", "name": "Hydraulic Press H4",
+        "category": "Heavy Press", "site": "Chennai", "status": "Dispatched",
+        "daily_ops_count": 165, "utilization": 92, "image": "/images/hydraulic-press.jpg"
+    },
+    {
+        "id": 3, "asset_code": "EQ-103", "name": "Generator 125kVA",
+        "category": "Power", "site": "Bengaluru", "status": "Ready",
+        "daily_ops_count": 118, "utilization": 74, "image": "/images/generator-unit.jpg"
+    },
+    {
+        "id": 4, "asset_code": "EQ-104", "name": "Forklift X200",
+        "category": "Logistics", "site": "Hosur", "status": "Maintenance",
+        "daily_ops_count": 93, "utilization": 48, "image": "/images/forklift-unit.jpg"
+    },
+]
+
+_memory_logs = [
+    {"id": 1, "asset_code": "EQ-102", "action": "Dispatched to Chennai Hub", "time": "11:20 AM"},
+    {"id": 2, "asset_code": "EQ-104", "action": "Scheduled preventive inspection", "time": "10:05 AM"},
+    {"id": 3, "asset_code": "EQ-101", "action": "SQL index calibration verified", "time": "09:15 AM"},
 ]
 
 
 def get_pg_connection():
-    """Return a PostgreSQL connection if DATABASE_URL is configured and psycopg2 is available."""
     if not DATABASE_URL:
         return None
     import psycopg2
@@ -60,6 +88,9 @@ def list_equipment():
                     params,
                 )
                 rows = cur.fetchall()
+                for r in rows:
+                    r["image"] = CATEGORY_IMAGE_MAP.get(r["category"], "/images/cnc-lathe.jpg")
+                    r["utilization"] = 80
         finally:
             conn.close()
     else:
@@ -75,14 +106,14 @@ def list_equipment():
         ]
 
     latency_ms = round((time.perf_counter() - started) * 1000, 2)
-    return jsonify({"items": rows, "query_latency_ms": latency_ms})
+    return jsonify({"items": rows, "logs": _memory_logs[:8], "query_latency_ms": latency_ms})
 
 
 @app.post("/api/equipment")
 def create_equipment():
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
-    category = (data.get("category") or "General").strip()
+    category = (data.get("category") or "Machinery").strip()
     site = (data.get("site") or "").strip()
     status = (data.get("status") or "Ready").strip()
 
@@ -91,6 +122,7 @@ def create_equipment():
     if status not in VALID_STATUSES:
         return jsonify({"error": f"Invalid status. Choose from {sorted(VALID_STATUSES)}."}), 400
 
+    image = CATEGORY_IMAGE_MAP.get(category, "/images/cnc-lathe.jpg")
     conn = get_pg_connection()
     if conn:
         try:
@@ -107,21 +139,27 @@ def create_equipment():
                     (asset_code, name, category, site, status),
                 )
                 created = cur.fetchone()
+                created["image"] = image
+                created["utilization"] = 75
                 return jsonify(created), 201
         finally:
             conn.close()
 
     next_id = max((x["id"] for x in _memory_equipment), default=0) + 1
+    asset_code = data.get("asset_code") or f"EQ-{100 + next_id}"
     created = {
         "id": next_id,
-        "asset_code": data.get("asset_code") or f"EQ-{100 + next_id}",
+        "asset_code": asset_code,
         "name": name,
         "category": category,
         "site": site,
         "status": status,
         "daily_ops_count": 1,
+        "utilization": 75,
+        "image": image,
     }
     _memory_equipment.insert(0, created)
+    _memory_logs.insert(0, {"id": int(time.time() * 1000), "asset_code": asset_code, "action": f"Registered {name} at {site}", "time": datetime.now().strftime("%I:%M %p")})
     return jsonify(created), 201
 
 
@@ -131,7 +169,7 @@ def toggle_dispatch(item_id):
     if conn:
         try:
             with conn, conn.cursor() as cur:
-                cur.execute("SELECT id, status FROM equipment WHERE id = %s", (item_id,))
+                cur.execute("SELECT id, status, category FROM equipment WHERE id = %s", (item_id,))
                 row = cur.fetchone()
                 if not row:
                     return jsonify({"error": "Equipment not found."}), 404
@@ -146,6 +184,8 @@ def toggle_dispatch(item_id):
                     (next_status, item_id),
                 )
                 updated = cur.fetchone()
+                updated["image"] = CATEGORY_IMAGE_MAP.get(updated["category"], "/images/cnc-lathe.jpg")
+                updated["utilization"] = 85
                 cur.execute(
                     "INSERT INTO dispatch_logs (equipment_id, action) VALUES (%s, %s)",
                     (item_id, next_status),
@@ -158,6 +198,7 @@ def toggle_dispatch(item_id):
         if item["id"] == item_id:
             item["status"] = "Ready" if item["status"] == "Dispatched" else "Dispatched"
             item["daily_ops_count"] += 1
+            _memory_logs.insert(0, {"id": int(time.time() * 1000), "asset_code": item["asset_code"], "action": f"{item['status']} ({item['site']})", "time": datetime.now().strftime("%I:%M %p")})
             return jsonify(item)
     return jsonify({"error": "Equipment not found."}), 404
 
