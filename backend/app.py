@@ -14,32 +14,32 @@ DATABASE_URL = os.getenv("DATABASE_URL", "")
 VALID_STATUSES = {"Ready", "Dispatched", "Maintenance"}
 
 CATEGORY_IMAGE_MAP = {
-    "Machinery": "/images/cnc-lathe.jpg",
-    "Heavy Press": "/images/hydraulic-press.jpg",
-    "Power": "/images/generator-unit.jpg",
-    "Logistics": "/images/forklift-unit.jpg",
+    "Machinery": "./images/cnc-lathe.jpg",
+    "Heavy Press": "./images/hydraulic-press.jpg",
+    "Power": "./images/generator-unit.jpg",
+    "Logistics": "./images/forklift-unit.jpg",
 }
 
 _memory_equipment = [
     {
         "id": 1, "asset_code": "EQ-101", "name": "CNC Lathe Unit A",
         "category": "Machinery", "site": "Coimbatore", "status": "Ready",
-        "daily_ops_count": 142, "utilization": 86, "image": "/images/cnc-lathe.jpg"
+        "daily_ops_count": 142, "utilization": 86, "image": "./images/cnc-lathe.jpg"
     },
     {
         "id": 2, "asset_code": "EQ-102", "name": "Hydraulic Press H4",
         "category": "Heavy Press", "site": "Chennai", "status": "Dispatched",
-        "daily_ops_count": 165, "utilization": 92, "image": "/images/hydraulic-press.jpg"
+        "daily_ops_count": 165, "utilization": 92, "image": "./images/hydraulic-press.jpg"
     },
     {
         "id": 3, "asset_code": "EQ-103", "name": "Generator 125kVA",
         "category": "Power", "site": "Bengaluru", "status": "Ready",
-        "daily_ops_count": 118, "utilization": 74, "image": "/images/generator-unit.jpg"
+        "daily_ops_count": 118, "utilization": 74, "image": "./images/generator-unit.jpg"
     },
     {
         "id": 4, "asset_code": "EQ-104", "name": "Forklift X200",
         "category": "Logistics", "site": "Hosur", "status": "Maintenance",
-        "daily_ops_count": 93, "utilization": 48, "image": "/images/forklift-unit.jpg"
+        "daily_ops_count": 93, "utilization": 48, "image": "./images/forklift-unit.jpg"
     },
 ]
 

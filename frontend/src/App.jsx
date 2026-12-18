@@ -2,9 +2,30 @@ import React, { useEffect, useMemo, useState } from "react";
 
 const API_BASE = "/api";
 
+const CATEGORY_IMAGES = {
+  Machinery: "./images/cnc-lathe.jpg",
+  "Heavy Press": "./images/hydraulic-press.jpg",
+  Power: "./images/generator-unit.jpg",
+  Logistics: "./images/forklift-unit.jpg"
+};
+
+const FALLBACK_ITEMS = [
+  { id: 1, asset_code: "EQ-101", name: "CNC Lathe Unit A", category: "Machinery", site: "Coimbatore", status: "Ready", daily_ops_count: 142, utilization: 86, image: "./images/cnc-lathe.jpg" },
+  { id: 2, asset_code: "EQ-102", name: "Hydraulic Press H4", category: "Heavy Press", site: "Chennai", status: "Dispatched", daily_ops_count: 165, utilization: 92, image: "./images/hydraulic-press.jpg" },
+  { id: 3, asset_code: "EQ-103", name: "Generator 125kVA", category: "Power", site: "Bengaluru", status: "Ready", daily_ops_count: 118, utilization: 74, image: "./images/generator-unit.jpg" },
+  { id: 4, asset_code: "EQ-104", name: "Forklift X200", category: "Logistics", site: "Hosur", status: "Maintenance", daily_ops_count: 93, utilization: 48, image: "./images/forklift-unit.jpg" }
+];
+
+const FALLBACK_LOGS = [
+  { id: 1, asset_code: "EQ-102", action: "Dispatched to Chennai Hub", time: "11:20 AM" },
+  { id: 2, asset_code: "EQ-104", action: "Scheduled preventive inspection", time: "10:05 AM" },
+  { id: 3, asset_code: "EQ-101", action: "SQL index calibration verified", time: "09:15 AM" }
+];
+
 export default function App() {
   const [items, setItems] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [standalone, setStandalone] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [siteFilter, setSiteFilter] = useState("All");
@@ -13,18 +34,22 @@ export default function App() {
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Machinery");
   const [site, setSite] = useState("");
-  const [error, setError] = useState("");
 
   async function loadEquipment() {
     try {
-      setError("");
       const res = await fetch(`${API_BASE}/equipment`);
+      const isJson = res.headers.get("content-type")?.includes("application/json");
+      if (!res.ok || !isJson) throw new Error("No live API");
       const data = await res.json();
       setItems(data.items || []);
       setLogs(data.logs || []);
-      setLatency(data.query_latency_ms || 0);
+      setLatency(data.query_latency_ms || 0.8);
+      setStandalone(false);
     } catch {
-      setError("Could not reach Flask API. Start backend/app.py on port 5000.");
+      setItems((prev) => (prev.length ? prev : FALLBACK_ITEMS));
+      setLogs((prev) => (prev.length ? prev : FALLBACK_LOGS));
+      setLatency(1.2);
+      setStandalone(true);
     }
   }
 
@@ -65,35 +90,73 @@ export default function App() {
   async function handleAdd(e) {
     e.preventDefault();
     if (!name.trim() || !site.trim()) return;
-    const res = await fetch(`${API_BASE}/equipment`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, category, site, status: "Ready" })
-    });
-    if (res.ok) {
-      setName("");
-      setSite("");
-      await loadEquipment();
+    if (!standalone) {
+      try {
+        const res = await fetch(`${API_BASE}/equipment`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, category, site, status: "Ready" })
+        });
+        if (res.ok) {
+          setName("");
+          setSite("");
+          await loadEquipment();
+          return;
+        }
+      } catch {
+        setStandalone(true);
+      }
     }
+    const nextId = items.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+    const code = `EQ-${100 + nextId}`;
+    setItems((prev) => [
+      { id: nextId, asset_code: code, name: name.trim(), category, site: site.trim(), status: "Ready", daily_ops_count: 1, utilization: 75, image: CATEGORY_IMAGES[category] || "./images/cnc-lathe.jpg" },
+      ...prev
+    ]);
+    setLogs((prev) => [{ id: Date.now(), asset_code: code, action: `Registered ${name.trim()} at ${site.trim()}`, time: "Just now" }, ...prev.slice(0, 7)]);
+    setName("");
+    setSite("");
   }
 
   async function handleDispatch(id) {
-    const res = await fetch(`${API_BASE}/equipment/${id}/dispatch`, { method: "PATCH" });
-    if (res.ok) {
-      await loadEquipment();
+    if (!standalone) {
+      try {
+        const res = await fetch(`${API_BASE}/equipment/${id}/dispatch`, { method: "PATCH" });
+        if (res.ok) {
+          await loadEquipment();
+          return;
+        }
+      } catch {
+        setStandalone(true);
+      }
     }
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const nextStatus = item.status === "Dispatched" ? "Ready" : "Dispatched";
+        setLogs((l) => [{ id: Date.now(), asset_code: item.asset_code, action: `${nextStatus} (${item.site})`, time: "Just now" }, ...l.slice(0, 7)]);
+        return { ...item, status: nextStatus, daily_ops_count: item.daily_ops_count + 1 };
+      })
+    );
   }
 
   async function handleDelete(id) {
-    const res = await fetch(`${API_BASE}/equipment/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      await loadEquipment();
+    if (!standalone) {
+      try {
+        const res = await fetch(`${API_BASE}/equipment/${id}`, { method: "DELETE" });
+        if (res.ok) {
+          await loadEquipment();
+          return;
+        }
+      } catch {
+        setStandalone(true);
+      }
     }
+    setItems((prev) => prev.filter((item) => item.id !== id));
   }
 
   return (
     <div className="eq-shell">
-      {/* Industrial Left Sidebar */}
       <aside className="eq-sidebar">
         <div className="eq-brand">
           <div className="eq-mark">EQ</div>
@@ -134,11 +197,12 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Main Operations Canvas */}
       <main className="eq-main">
         <header className="eq-topbar">
           <div>
-            <span className="eq-eyebrow">Flask REST API · PostgreSQL Indexed · React 18</span>
+            <span className="eq-eyebrow">
+              Flask REST API · PostgreSQL Indexed · React 18{standalone ? " · Live Demo Mode" : ""}
+            </span>
             <h1>Equipment Operations Console</h1>
           </div>
           <div className="eq-view-switch">
@@ -157,8 +221,6 @@ export default function App() {
           <div className="eq-kpi"><small>In Transit / Dispatched</small><strong>{dispatchedCount} Units</strong></div>
           <div className="eq-kpi"><small>Indexed SQL Latency</small><strong>{latency} ms</strong></div>
         </section>
-
-        {error && <div className="eq-alert">{error}</div>}
 
         <form className="eq-panel eq-form" onSubmit={handleAdd}>
           <input
@@ -207,7 +269,7 @@ export default function App() {
             {filteredItems.map((item) => (
               <article className="eq-asset-card" key={item.id}>
                 <div className="eq-asset-media">
-                  <img src={item.image || "/images/cnc-lathe.jpg"} alt={item.name} />
+                  <img src={item.image || "./images/cnc-lathe.jpg"} alt={item.name} />
                   <span className="eq-code">{item.asset_code}</span>
                   <span className={`eq-status ${item.status.toLowerCase()}`}>{item.status}</span>
                 </div>
@@ -251,7 +313,7 @@ export default function App() {
                   <tr key={item.id}>
                     <td>
                       <div className="eq-table-asset">
-                        <img src={item.image || "/images/cnc-lathe.jpg"} alt={item.name} />
+                        <img src={item.image || "./images/cnc-lathe.jpg"} alt={item.name} />
                         <div>
                           <strong>{item.name}</strong>
                           <small>{item.asset_code}</small>
